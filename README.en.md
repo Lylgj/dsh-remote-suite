@@ -128,7 +128,8 @@ The built-in terminal in the right sidebar is taken over the same way: one termi
 - Shells run in a detached background process, so switching tabs and coming back keeps the connection.
 - A remote workspace gets the remote shell, started in the workspace directory.
 - Long output is rendered with WebGL; browsers without support fall back to the plain renderer, so nothing breaks.
-- Up to 10 sessions per environment; the least recently used one is recycled beyond that.
+- Two conversations in the same workspace get separate terminals, so keystrokes never leak into the other one; the terminal list marks the others as "(other session)".
+- Up to 10 terminals per environment; the least recently used one is recycled beyond that.
 - The panel copy follows the interface language, in Chinese and English alike.
 
 ## Pane takeover

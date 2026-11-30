@@ -382,4 +382,17 @@ assert.ok(
 )
 console.log('ok  markdown documents render as documents')
 
+// Two conversations can share one workspace folder. Keying the terminal by the
+// folder alone made both tabs show — and fight over — a single shell, and the
+// loser rendered blank. The key now carries the session id.
+assert.ok(source.includes('const SESSION_SEP'), 'the session key has a session separator')
+assert.ok(source.includes('function cwdOfKey(key)'), 'the workspace path can be recovered from a key')
+assert.ok(source.includes('keyOf(cwd, sessionId)'), 'the sidebar tab keys the shell by session')
+assert.ok(source.includes('keyOf(wsCwd, wsSessionId)'), 'the floating panel keys the shell by session')
+assert.ok(source.includes('const sessionCwd = cwdOfKey(s.key);'), 'the backend still receives a plain path')
+assert.ok(source.includes('const MAX_SESSIONS_PER_ENV = 10'), 'the shell count is capped per environment')
+assert.ok(source.includes('function enforceLimit(keepKey)'), 'the least recently used shell is recycled')
+assert.match(source, /core\.enforceLimit\(activeKey\)/, 'both panes enforce the cap')
+console.log('ok  every conversation gets its own shell')
+
 console.log('client smoke ok')

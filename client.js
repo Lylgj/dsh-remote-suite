@@ -4861,6 +4861,7 @@ window.__ModuleLoader__.load({
       "复制/粘贴设置": "Copy and paste settings",
       "(默认目录)": "(default directory)",
       "终端启动失败": "The terminal failed to start",
+      "（其他会话）": " (other session)",
       "关闭其他终端": "Close other terminals",
       "拖动调整宽度": "Drag to resize",
       "选中即复制": "Copy on select",
@@ -5380,7 +5381,7 @@ window.__ModuleLoader__.load({
 		 */
 		async function fetchInfo(key) {
 			try {
-				const res = await fetch(INFO_PATH + (key && key !== DEFAULT_KEY ? "?cwd=" + encodeURIComponent(key) : ""), { headers: { accept: "application/json" } });
+				const res = await fetch(INFO_PATH + (key && cwdOfKey(key) !== DEFAULT_KEY ? "?cwd=" + encodeURIComponent(cwdOfKey(key)) : ""), { headers: { accept: "application/json" } });
 				if (!res.ok) return null;
 				return await res.json();
 			} catch {
@@ -5574,14 +5575,33 @@ window.__ModuleLoader__.load({
 
 		/** 无工作区信息时使用的会话键。 */
 		const DEFAULT_KEY = "\u0000default";
+		/**
+		 * 会话键里「会话 id 与工作区路径」的分隔符：同一工作区的两个会话各开一个 shell。
+		 */
+		const SESSION_SEP = "\u001f";
+		/** 每个环境最多保留的常驻 shell 数；超出时回收最久没用的（当前这个除外）。 */
+		const MAX_SESSIONS_PER_ENV = 10;
 
 		/**
 		 * 由工作区路径得到常驻终端的会话键。
 		 * @param cwd - 当前会话所属工作区目录。
 		 * @returns 会话键；无 cwd 时返回默认键。
 		 */
-		function keyOf(cwd) {
-			return typeof cwd === "string" && cwd !== "" ? cwd : DEFAULT_KEY;
+		function keyOf(cwd, sessionId) {
+			const base = typeof cwd === "string" && cwd !== "" ? cwd : DEFAULT_KEY;
+			if (base === DEFAULT_KEY) return base;
+			return typeof sessionId === "string" && sessionId !== "" ? sessionId + SESSION_SEP + base : base;
+		}
+
+		/**
+		 * 从会话键里取回工作区路径。
+		 * @param key - 会话键（可能带会话 id 前缀）。
+		 * @returns 工作区路径；无 cwd 时返回默认键。
+		 */
+		function cwdOfKey(key) {
+			if (typeof key !== "string" || key === DEFAULT_KEY) return DEFAULT_KEY;
+			const at = key.indexOf(SESSION_SEP);
+			return at === -1 ? key : key.slice(at + SESSION_SEP.length);
 		}
 
 		/**
@@ -5590,7 +5610,8 @@ window.__ModuleLoader__.load({
 		 * @returns 可展示的工作区路径。
 		 */
 		function labelOf(key) {
-			return key === DEFAULT_KEY ? tr("(默认目录)") : key;
+			const cwd = cwdOfKey(key);
+			return cwd === DEFAULT_KEY ? tr("(默认目录)") : cwd;
 		}
 
 		/**
@@ -5788,7 +5809,9 @@ window.__ModuleLoader__.load({
 					/** 右键粘贴的宿主监听器（回收时移除）。 */
 					onContextMenu: null,
 					/** 提示气泡回调（当前挂载的 UI 注入；未挂载时为 null）。 */
-					notify: null
+					notify: null,
+					/** 最近一次被使用的时间，回收时按它排序。 */
+					lastUsed: Date.now()
 				};
 				sessions.set(key, s);
 				return s;
@@ -5801,6 +5824,22 @@ window.__ModuleLoader__.load({
 			 */
 			function session(key) {
 				return sessions.get(key) ?? null;
+			}
+
+			/**
+			 * 每个环境最多保留 MAX_SESSIONS_PER_ENV 个常驻 shell，超出时回收最久未用的。
+			 * @param keepKey - 当前会话键，不会被回收。
+			 * @returns 无返回值。
+			 */
+			function enforceLimit(keepKey) {
+				const keepEnv = envOf(keepKey);
+				const sameEnv = keys().filter((key) => envOf(key) === keepEnv);
+				const extra = sameEnv.length - MAX_SESSIONS_PER_ENV;
+				if (extra <= 0) return;
+				const candidates = sameEnv
+					.filter((key) => key !== keepKey)
+					.sort((a, b) => (session(a)?.lastUsed ?? 0) - (session(b)?.lastUsed ?? 0));
+				for (const key of candidates.slice(0, extra)) dispose(key);
 			}
 
 			/**
@@ -5914,6 +5953,7 @@ window.__ModuleLoader__.load({
 					s.container = container;
 				}
 				s.host.style.display = "block";
+				s.lastUsed = Date.now();
 				if (!s.booted && !s.booting) {
 					s.booting = true;
 					void boot(s);
@@ -6062,7 +6102,8 @@ window.__ModuleLoader__.load({
 				const proto = base.protocol === "https:" ? "wss:" : "ws:";
 				const qs = new URLSearchParams({ cols: String(term.cols || 80), rows: String(term.rows || 24) });
 				// 把本会话所属工作区交给宿主，PTY 就在该目录下启动。
-				if (s.key !== DEFAULT_KEY) qs.set("cwd", s.key);
+				const sessionCwd = cwdOfKey(s.key);
+				if (sessionCwd !== DEFAULT_KEY) qs.set("cwd", sessionCwd);
 				// 该工作区选中的 shell（cmd / powershell / WSL / SSH …）；空表示宿主默认。
 				const chosenShell = getShellChoice(s.key);
 				if (chosenShell !== "") qs.set("shell", chosenShell);
@@ -6396,6 +6437,7 @@ window.__ModuleLoader__.load({
 				disposeAll,
 				focus,
 				hide,
+				enforceLimit,
 				keys,
 				reconnect,
 				refit,
@@ -6423,7 +6465,7 @@ window.__ModuleLoader__.load({
 			if (session !== null && typeof session.env === "string" && session.env !== "") return session.env;
 			const chosen = getShellChoice(key);
 			if (chosen.startsWith("wsl:") || chosen.startsWith("ssh:") || chosen.startsWith("docker:")) return chosen;
-			const wsl = /^\\\\(?:wsl(?:\.localhost|\$)|wsl\.localhost)\\([^\\]+)/i.exec(key);
+			const wsl = /^\\\\(?:wsl(?:\.localhost|\$)|wsl\.localhost)\\([^\\]+)/i.exec(cwdOfKey(key));
 			if (wsl !== null) return `wsl:${wsl[1]}`;
 			if (typeof fallback === "string" && fallback !== "") return fallback;
 			return "local";
@@ -6631,14 +6673,17 @@ window.__ModuleLoader__.load({
 			const cwdNode = h("span", { className: "dsh-term-cwd", title: options.shownCwd }, options.shownCwd);
 			/** 本环境（local / wsl:<发行版> / ssh:<主机>）的后台终端：列表与计数都只看同一环境。 */
 			const sessionKeys = Array.isArray(options.keys) ? options.keys : core.keys();
+			// 「（当前）」按会话键判定：同一工作区可能有多个会话各自的终端。
+			const toolbarKey = typeof options.activeKey === "string" ? options.activeKey : "";
+			const isCurrent = (key) => (toolbarKey !== "" ? key === toolbarKey : labelOf(key) === options.shownCwd);
 			const countNode = h(SessionMenu, null,
 				h("summary", { className: "dsh-term-count", title: tr("查看和关闭本环境的后台终端（包含当前终端）"), style: { cursor: "pointer", whiteSpace: "nowrap" } }, tr("后台终端：{count}", { count: options.count })),
 				h("div", { style: { position: "absolute", right: 0, top: "100%", zIndex: 50, background: "var(--t-bg, white)", border: "1px solid #888", padding: "8px", width: "300px", maxHeight: "240px", overflow: "auto" } },
 					...sessionKeys.map((key) => h("div", { key, style: { display: "flex", gap: "8px", marginTop: "6px" } },
-						h("span", { title: labelOf(key), style: { flex: 1, overflowWrap: "anywhere" } }, labelOf(key) + (labelOf(key) === options.shownCwd ? tr("（当前）") : "")),
+						h("span", { title: labelOf(key), style: { flex: 1, overflowWrap: "anywhere" } }, labelOf(key) + (isCurrent(key) ? tr("（当前）") : toolbarKey !== "" ? tr("（其他会话）") : "")),
 						h("button", { type: "button", onClick: () => core.dispose(key) }, tr("关闭")))),
 					h("button", { type: "button", style: { marginTop: "8px", display: "block", marginLeft: "auto", marginRight: "auto" }, onClick: () => {
-						for (const key of sessionKeys) if (labelOf(key) !== options.shownCwd) core.dispose(key);
+						for (const key of sessionKeys) if (!isCurrent(key)) core.dispose(key);
 					} }, tr("关闭其他终端"))
 				));
 
@@ -6817,7 +6862,9 @@ window.__ModuleLoader__.load({
 				const summary = s.byId === undefined ? undefined : s.byId[id];
 				return summary === undefined ? undefined : summary.cwd;
 			});
-			const activeKey = keyOf(wsCwd);
+			// 同一工作区可以开着多个会话：每个会话一个常驻 shell，键里带上会话 id。
+			const wsSessionId = useSessions((s) => (s === undefined || s === null ? undefined : s.current));
+			const activeKey = keyOf(wsCwd, wsSessionId);
 
 			const [open, setOpen] = react.useState(readOpen);
 			const [width, setWidth] = react.useState(readWidth);
@@ -6867,6 +6914,7 @@ window.__ModuleLoader__.load({
 				const s = core.attach(activeKey, container);
 				if (s !== null) s.notify = flash;
 				core.show(activeKey);
+				core.enforceLimit(activeKey);
 				for (const key of core.keys()) {
 					if (key !== activeKey) core.hide(key);
 				}
@@ -7025,6 +7073,7 @@ window.__ModuleLoader__.load({
 					status: state,
 					statusTitle: error,
 					shownCwd,
+					activeKey,
 					count,
 					keys: envKeys,
 					shells: info !== null && Array.isArray(info.shells) ? info.shells : [],
@@ -7185,7 +7234,7 @@ window.__ModuleLoader__.load({
 				return subscribeSessionsFromProps(props, setCwd);
 			}, [sessionId]);
 
-			const activeKey = keyOf(cwd);
+			const activeKey = keyOf(cwd, sessionId);
 			if (sessionId !== "" && typeof props?.onKey === "function") props.onKey(activeKey);
 
 			const settings = useSettings();
@@ -7220,6 +7269,7 @@ window.__ModuleLoader__.load({
 				if (container === null) return;
 				const s = core.attach(activeKey, container);
 				if (s !== null) s.notify = flash;
+				core.enforceLimit(activeKey);
 				raf(() => core.refit(activeKey));
 				return () => {
 					if (s !== null) s.notify = null;
@@ -7271,6 +7321,7 @@ window.__ModuleLoader__.load({
 					status: state,
 					statusTitle: error,
 					shownCwd,
+					activeKey,
 					count,
 					keys: envKeys,
 					shells: info !== null && Array.isArray(info.shells) ? info.shells : [],
