@@ -134,12 +134,15 @@ The built-in terminal in the right sidebar is taken over the same way: one termi
 
 ## Pane takeover
 
-Settings → **Pane takeover** has two switches, both on by default:
+Settings → **Pane takeover** has two takeover switches, both on by default, plus one reminder switch that starts off:
 
 - **Take over the file pane**: the sidebar file panel comes from this plugin.
 - **Take over the terminal pane**: the sidebar terminal comes from this plugin.
+- **Flash on completion**: flashes the taskbar button when a turn ends and keeps flicking until DSH comes back to the front (merged from `dsh-session-notify`). Off by default; turning it on applies immediately.
 
-Turning one off hands that pane back to the DSH built-in. If another plugin already holds the same pane, the takeover switches itself off and names the current holder; open it again after removing that plugin.
+Turning a takeover off hands that pane back to the DSH built-in. If another plugin already holds the same pane, the takeover switches itself off and names the current holder; open it again after removing that plugin.
+
+The end of a turn is the `running` → `idle` edge of an agent (with `turn/end` as a fallback); subagents stay quiet by default. The reminder only calls Windows' `FlashWindowEx` — no popup, no sound. Its log is `~/.dsh/remote-suite/notify.log`, rotated to `notify.log.1` past 256 KB.
 
 ## Remote workbench
 

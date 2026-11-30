@@ -224,6 +224,17 @@ async function mount({
   assert.ok(html.includes('rs-set-switch'), 'each row carries a switch')
 }
 
+// 5b. The completion reminder lives in the same section but is not a takeover: it
+//     starts off, and its row reports on/off instead of a holder.
+{
+  const { seats } = await mount()
+  const Section = seats.get('settings.section:remote-suite')
+  const html = renderToStaticMarkup(React.createElement(Section))
+  assert.ok(/任务完成提醒|Flash on completion/.test(html), 'the reminder row is mounted')
+  assert.ok(/已关闭|>Off</.test(html), 'the reminder starts off')
+  assert.ok(!/接管失败|Could not take over/.test(html), 'the reminder has no takeover failure state')
+}
+
 // 6. dsh-better-sidebar is installed: it claims the `files` kind, and the Host
 //    refuses a second extension-level claim there, so the file pane is left to it
 //    (that claim would only make the other plugin throw a red error) while its

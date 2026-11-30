@@ -4940,6 +4940,11 @@ window.__ModuleLoader__.load({
       "接管终端": "Take over the terminal pane",
       "本机 / WSL / SSH / Docker": "This machine / WSL / SSH / Docker",
       "cmd / PowerShell / WSL / SSH": "cmd / PowerShell / WSL / SSH",
+      "任务完成提醒": "Flash on completion",
+      "一轮对话结束时闪烁任务栏按钮，切回 DSH 才停":
+        "Flashes the taskbar button when a turn ends, until DSH comes back to the front",
+      "已开启": "On",
+      "已关闭": "Off",
       "删除选中": "Delete selected",
       "当前：本插件接管": "Now: handled by this plugin",
       "当前：DSH 自带": "Now: DSH's own pane",
@@ -7613,7 +7618,10 @@ window.__ModuleLoader__.load({
     // layout, not a right-sidebar tab.
     const BETTER_SIDEBAR_ID = 'dsh-better-sidebar'
 
-    let takeoverSettings = { takeOverFiles: true, takeOverTerminal: true }
+    // `notify` is not a takeover — it is the optional taskbar reminder merged from
+    // dsh-session-notify — but it is stored and toggled through the same settings
+    // object, so the settings section can show one switch per row.
+    let takeoverSettings = { takeOverFiles: true, takeOverTerminal: true, notify: false }
     const takeoverHolders = { files: null, terminal: null }
     // Registration failures are kept per pane so the settings row can say what
     // went wrong instead of silently flipping the switch back.
@@ -7908,6 +7916,7 @@ window.__ModuleLoader__.load({
         emitTakeover({
           takeOverFiles: value === null || value === undefined ? true : value.takeOverFiles !== false,
           takeOverTerminal: value === null || value === undefined ? true : value.takeOverTerminal !== false,
+          notify: value === null || value === undefined ? false : value.notify === true,
         })
         applyTakeovers(ctx)
       } catch (error) {
@@ -7919,6 +7928,20 @@ window.__ModuleLoader__.load({
       emitTakeover(kind === 'files' ? { takeOverFiles: enabled } : { takeOverTerminal: enabled })
       applyTakeovers(takeoverCtx)
       void persistTakeover(kind === 'files' ? { takeOverFiles: enabled } : { takeOverTerminal: enabled })
+    }
+
+    /**
+     * The reminder switch only changes a persisted flag: the host re-reads
+     * `settings.notify` on every turn-end event, so nothing is remounted here.
+     */
+    function toggleNotify(enabled) {
+      emitTakeover({ notify: enabled })
+      void persistTakeover({ notify: enabled })
+    }
+
+    /** Rows the reminder does not have a holder for: say on/off instead. */
+    function notifyLabel(enabled) {
+      return enabled ? tr('已开启') : tr('已关闭')
     }
 
     function holderLabel(kind, enabled) {
@@ -7937,6 +7960,25 @@ window.__ModuleLoader__.load({
     /** Row glyph for the takeover switches: a folder or a terminal card. */
     function settingsGlyph(kind) {
       const common = { width: 18, height: 18, viewBox: '0 0 16 16', 'aria-hidden': 'true', fill: 'none' }
+      if (kind === 'notify') {
+        // A bell: the taskbar flash is a "tell me when it finishes" affordance.
+        return h(
+          'svg',
+          common,
+          h('path', {
+            d: 'M8 2.1c-2.1 0-3.4 1.5-3.4 3.6v2.6L3.5 10.6c-.3.5 0 1.2.6 1.2h7.8c.6 0 .9-.7.6-1.2l-1.1-2.3V5.7c0-2.1-1.3-3.6-3.4-3.6Z',
+            stroke: 'currentColor',
+            strokeWidth: 1.25,
+            strokeLinejoin: 'round',
+          }),
+          h('path', {
+            d: 'M6.6 13.1c.3.5.8.8 1.4.8s1.1-.3 1.4-.8',
+            stroke: 'currentColor',
+            strokeWidth: 1.25,
+            strokeLinecap: 'round',
+          }),
+        )
+      }
       if (kind === 'files') {
         return h(
           'svg',
@@ -7986,6 +8028,12 @@ window.__ModuleLoader__.load({
           title: tr('接管终端'),
           hint: tr('cmd / PowerShell / WSL / SSH'),
         },
+        {
+          kind: 'notify',
+          enabled: takeoverSettings.notify,
+          title: tr('任务完成提醒'),
+          hint: tr('一轮对话结束时闪烁任务栏按钮，切回 DSH 才停'),
+        },
       ]
       return h(
         'div',
@@ -8005,13 +8053,13 @@ window.__ModuleLoader__.load({
                 {
                   className:
                     'rs-set-state' +
-                    (takeoverErrors[row.kind] !== null
+                    ((takeoverErrors[row.kind] ?? null) !== null
                       ? ' is-error'
                       : row.enabled && takeoverHolders[row.kind] !== BETTER_SIDEBAR_ID
                         ? ' is-on'
                         : ''),
                 },
-                holderLabel(row.kind, row.enabled),
+                row.kind === 'notify' ? notifyLabel(row.enabled) : holderLabel(row.kind, row.enabled),
               ),
             ),
             h(
@@ -8021,7 +8069,8 @@ window.__ModuleLoader__.load({
                 role: 'switch',
                 'aria-checked': row.enabled ? 'true' : 'false',
                 className: 'rs-set-switch' + (row.enabled ? ' is-on' : ''),
-                onClick: () => toggleTakeover(row.kind, !row.enabled),
+                onClick: () =>
+                  row.kind === 'notify' ? toggleNotify(!row.enabled) : toggleTakeover(row.kind, !row.enabled),
               },
               h('span', { className: 'rs-set-knob' }),
             ),

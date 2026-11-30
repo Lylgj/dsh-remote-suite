@@ -27,6 +27,7 @@ import { explain } from './lib/errors.js'
 import { createFsWatch } from './lib/fs-watch.js'
 import { createPtyServer } from './lib/pty-server.js'
 import { createPtySpawner } from './lib/pty.js'
+import { installSessionNotify } from './lib/notify.js'
 import { createSidebarFs, statusOf, wireError } from './lib/sidebar-fs.js'
 import { dataDir, loadState } from './lib/state.js'
 import * as terminalHost from './lib/terminal-host.js'
@@ -177,6 +178,19 @@ export function apply(ctx, config = {}) {
   })
   const api = createApi({ registry })
   const disposers = [ctx.tools.register(createRemoteTool({ registry, config }))]
+
+  // "任务完成提醒" (merged from dsh-session-notify): flashes the taskbar button when a
+  // turn ends. Off unless `settings.notify` is true, and that is re-read on every
+  // event, so the switch in Settings takes effect without a restart.
+  if (typeof ctx.on === 'function') {
+    disposers.push(
+      installSessionNotify({
+        on: (name, handler, options) => ctx.on(name, handler, options),
+        loadSettings: async () => (await loadState()).settings,
+        log: (line) => note(line),
+      }),
+    )
+  }
 
   // Every route below is reachable from the browser, so each handler asks the
   // composition's Connection service first: it owns the Host/Origin fence and the

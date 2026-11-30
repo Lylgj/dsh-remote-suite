@@ -40,21 +40,30 @@ try {
   console.log('ok  targets')
 
   // The two takeover switches live in the same state file as the workspaces,
-  // default to "take over everything", and only accept real booleans.
-  assert.deepEqual(await api.settings(), { takeOverFiles: true, takeOverTerminal: true })
+  // default to "take over everything", and only accept real booleans. The
+  // completion reminder is the third switch and defaults to off.
+  assert.deepEqual(await api.settings(), { takeOverFiles: true, takeOverTerminal: true, notify: false })
   assert.deepEqual(await api['settings-set']({ takeOverTerminal: false }), {
     takeOverFiles: true,
     takeOverTerminal: false,
+    notify: false,
   })
   assert.deepEqual(await api['settings-set']({ takeOverFiles: 'yes', nonsense: 1 }), {
     takeOverFiles: true,
     takeOverTerminal: false,
+    notify: false,
+  })
+  assert.deepEqual(await api['settings-set']({ notify: true }), {
+    takeOverFiles: true,
+    takeOverTerminal: false,
+    notify: true,
   })
   const reloaded = createApi({ registry })
-  assert.deepEqual(await reloaded.settings(), { takeOverFiles: true, takeOverTerminal: false })
-  assert.deepEqual(await api['settings-set']({ takeOverFiles: true, takeOverTerminal: true }), {
+  assert.deepEqual(await reloaded.settings(), { takeOverFiles: true, takeOverTerminal: false, notify: true })
+  assert.deepEqual(await api['settings-set']({ takeOverFiles: true, takeOverTerminal: true, notify: false }), {
     takeOverFiles: true,
     takeOverTerminal: true,
+    notify: false,
   })
   console.log('ok  settings + settings-set')
 
