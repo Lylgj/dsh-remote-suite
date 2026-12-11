@@ -364,6 +364,15 @@ assert.ok(!source.includes('\\x1b[3J'), 'clear must not wipe the prompt line wit
 assert.match(source, /className: "dsh-term-menu-anchor"/, 'the copy menu floats above the terminal')
 assert.match(source, /className: "dsh-term-chip"/, 'the clipboard switches render as chips')
 assert.ok(!source.includes('dsh-term-menu-hint'), 'the explanatory line under the switches is gone')
+
+// The background-terminal list is a card, not a raw inline-styled box: the rows
+// need to show the tail of a long workspace path and stay distinguishable when
+// several sessions sit in the same directory.
+assert.match(source, /className: "dsh-term-sessions-card"/, 'the terminal list renders as a card')
+assert.match(source, /const shortPath = \(value\) => \{/, 'long workspace paths are shortened')
+assert.match(source, /className: "dsh-term-session-index"/, 'sessions in the same directory are numbered')
+assert.match(source, /className: "dsh-term-session-close"/, 'each row carries its own close button')
+assert.ok(!source.includes('background: "var(--t-bg, white)", border: "1px solid #888"'), 'the old inline-styled list is gone')
 // Markdown documents must render as documents: taking the files kind over
 // replaces the Host's previewer, so a plain textarea would show raw syntax.
 assert.ok(source.includes('const SF_MARKDOWN_RE = /\\.(md|markdown|mdx)$/i'), 'markdown files are recognised')
@@ -394,5 +403,29 @@ assert.ok(source.includes('const MAX_SESSIONS_PER_ENV = 10'), 'the shell count i
 assert.ok(source.includes('function enforceLimit(keepKey)'), 'the least recently used shell is recycled')
 assert.match(source, /core\.enforceLimit\(activeKey\)/, 'both panes enforce the cap')
 console.log('ok  every conversation gets its own shell')
+
+// Closing the shell you are looking at used to leave the pane frozen on
+// "connecting": the session was deleted, but the mount effect never re-ran, so
+// no new shell was ever booted and the reconnect button had nothing to talk to.
+assert.ok(source.includes('function notifyClosed()'), 'a closed shell notifies the views')
+assert.ok(source.includes('notifyClosed();'), 'disposing a shell notifies the views')
+assert.ok(source.includes('closeCount: () => closes'), 'views can read how many shells closed')
+assert.ok(source.includes('react.useEffect(() => core.subscribeClosed(setCloseCount), []') || source.includes('const [closeCount, setCloseCount] = react.useState(0)'), 'both panes watch closures')
+assert.match(source, /\[activeKey, closeCount, integrationMode, flash\]/, 'the floating panel remounts after a close')
+assert.match(source, /\[activeKey, closeCount, flash\]/, 'the sidebar tab remounts after a close')
+
+
+assert.ok(source.includes('[data-sidebar-right-tab], [data-dockkit-tab]'), 'the tab body reads its dock tab id from the DOM')
+assert.ok(source.includes('function clickTabClose()'), 'the session list close button clicks the dock tab close button')
+assert.ok(source.includes('/关闭|close/i.test(label)'), 'only a labelled close button is clicked')
+assert.ok(source.includes('new MutationObserver('), 'a tab torn out of the document recycles its shell')
+assert.ok(source.includes('dropStoredTerminalTabs(sessionIdOf(key));'), 'closing another session removes its stored terminal tab')
+assert.ok(source.includes('function clickTabCloseById(id)'), 'any tab can be closed by its id')
+assert.ok(source.includes('const tabIdsByKey = new Map()'), 'each session remembers the tab id it lives in')
+assert.ok(source.includes('function dropStoredTerminalTabs(sessionId)'), 'unstored sessions lose their terminal tab too')
+assert.ok(source.includes('right.closeHandlers'), 'closing a tab recycles its shell')
+assert.ok(source.includes('remoteTerminal.disposeSession(sessionId)'), 'the close hook disposes our own session')
+assert.ok(source.includes('keyOfSession'), 'a session id maps back to its terminal key')
+console.log('ok  closing the visible shell boots a fresh one')
 
 console.log('client smoke ok')

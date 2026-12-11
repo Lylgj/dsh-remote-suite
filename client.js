@@ -5292,6 +5292,32 @@ window.__ModuleLoader__.load({
 .dsh-term-tab:hover{background:var(--t-tab-hover-bg)}
 .dsh-term-err{position:absolute;left:0;right:0;bottom:0;padding:8px 10px;color:var(--t-err-fg);background:var(--t-err-bg);font:400 12px/1.6 ui-sans-serif,system-ui,sans-serif;white-space:pre-wrap}
 .dsh-term-count{padding:0 6px;border-radius:8px;background:var(--t-count-bg);color:var(--t-count-fg);font:600 10px/16px ui-monospace,SFMono-Regular,Menlo,monospace}
+.dsh-term-sessions{position:relative}
+.dsh-term-sessions > summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.dsh-term-sessions > summary::-webkit-details-marker{display:none}
+.dsh-term-sessions > summary::marker{content:""}
+.dsh-term-sessions[open] > summary{background:var(--t-btn-hover-bg);color:var(--t-btn-hover-fg)}
+.dsh-term-sessions-card{position:absolute;right:0;top:calc(100% + 6px);z-index:50;width:340px;max-width:min(340px,88vw);
+  max-height:300px;overflow:auto;display:flex;flex-direction:column;gap:2px;padding:6px;
+  border:1px solid var(--t-menu-border);border-radius:12px;background:var(--t-menu-bg);color:var(--t-fg);
+  box-shadow:0 18px 44px rgba(15,23,42,.28);
+  font:500 11px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+.dsh-term-sessions-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:1px}
+.dsh-term-session{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;min-width:0}
+.dsh-term-session:hover{background:var(--t-chip-bg)}
+.dsh-term-session.is-current{background:var(--t-on-bg)}
+.dsh-term-session-path{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font:400 11px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--t-fg)}
+.dsh-term-session-tag{flex:0 0 auto;padding:0 7px;border-radius:999px;border:1px solid var(--t-menu-border);
+  background:var(--t-chip-bg);color:var(--t-muted);font:600 9px/16px ui-sans-serif,system-ui,sans-serif;letter-spacing:.02em}
+.dsh-term-session-index{flex:0 0 auto;color:var(--t-muted);opacity:.75;font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace}
+.dsh-term-session.is-current .dsh-term-session-tag{border-color:var(--t-on-border);background:transparent;color:var(--t-on-fg)}
+.dsh-term-session-close{flex:0 0 auto;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;
+  padding:0;border:0;border-radius:6px;background:transparent;color:var(--t-muted);font:500 11px/1 ui-sans-serif,sans-serif;cursor:pointer}
+.dsh-term-session-close:hover{background:var(--t-btn-hover-bg);color:var(--t-btn-hover-fg)}
+.dsh-term-sessions-foot{margin-top:4px;padding:7px 8px;border:0;border-top:1px solid var(--t-menu-border);
+  background:transparent;color:var(--t-muted);font:500 11px/1.4 ui-sans-serif,system-ui,sans-serif;cursor:pointer;border-radius:0 0 8px 8px}
+.dsh-term-sessions-foot:hover{background:var(--t-chip-bg);color:var(--t-fg)}
 .dsh-term-btn[data-active="1"]{background:var(--t-btn-hover-bg);color:var(--t-btn-hover-fg);border-color:var(--t-btn-hover-bg)}
 .dsh-term-menu-anchor{position:absolute;inset:0;z-index:30;display:flex;align-items:center;justify-content:center}
 .dsh-term-menu-backdrop{position:absolute;inset:0;background:rgba(15,23,42,.18)}
@@ -5608,6 +5634,11 @@ window.__ModuleLoader__.load({
 			const at = key.indexOf(SESSION_SEP);
 			return at === -1 ? key : key.slice(at + SESSION_SEP.length);
 		}
+		/** 会话键里的会话 id（没有 id 的老键返回空串）。 */
+		function sessionIdOf(key) {
+			const at = key.indexOf(SESSION_SEP);
+			return at === -1 ? "" : key.slice(0, at);
+		}
 
 		/**
 		 * 会话键对应的显示名。
@@ -5750,6 +5781,35 @@ window.__ModuleLoader__.load({
 			const listeners = new Set();
 			/** 递增版本号，订阅者据此知道该重渲染了。 */
 			let revision = 0;
+			/** 已关闭会话的计数：视图据此重建（关闭当前终端后自动开一个新的）。 */
+			let closes = 0;
+			/** 关闭会话的订阅者。 */
+			const closeListeners = new Set();
+			/**
+			 * 通知视图：有会话被关闭了。
+			 * @returns 无返回值。
+			 */
+			function notifyClosed() {
+				closes++;
+				for (const fn of [...closeListeners]) {
+					try {
+						fn();
+					} catch (error) {
+						console.error("[remote-suite] 关闭订阅者异常：", error);
+					}
+				}
+			}
+			/**
+			 * 订阅「终端被关闭」事件。
+			 * @param fn - 回调。
+			 * @returns 取消订阅函数。
+			 */
+			function subscribeClosed(fn) {
+				closeListeners.add(fn);
+				return () => {
+					closeListeners.delete(fn);
+				};
+			}
 
 			/**
 			 * 通知所有订阅者会话状态有变化。
@@ -5829,6 +5889,37 @@ window.__ModuleLoader__.load({
 			 */
 			function session(key) {
 				return sessions.get(key) ?? null;
+			}
+
+			/**
+			 * 取会话的画布容器，用来在关闭终端前定位它所在的 dock 页签。
+			 * @param key - 会话键。
+			 * @returns 容器元素或 null。
+			 */
+			/**
+			 * 按会话 id 找它的终端会话键。
+			 * @param sessionId - 会话 id。
+			 * @returns 会话键或 null。
+			 */
+			function keyOfSession(sessionId) {
+				if (typeof sessionId !== "string" || sessionId === "") return null;
+				for (const key of sessions.keys()) if (key.startsWith(sessionId + SESSION_SEP)) return key;
+				return null;
+			}
+
+			/**
+			 * 结束某个会话的终端（页签关闭时调用）。
+			 * @param sessionId - 会话 id。
+			 * @returns 无返回值。
+			 */
+			function disposeSession(sessionId) {
+				const key = keyOfSession(sessionId);
+				if (key !== null) dispose(key);
+			}
+
+			function containerOf(key) {
+				const record = sessions.get(key);
+				return record === null || record === undefined ? null : record.container;
 			}
 
 			/**
@@ -5941,7 +6032,11 @@ window.__ModuleLoader__.load({
 			 */
 			function reconnect(key) {
 				const s = sessions.get(key);
-				if (s === undefined || s === null) return;
+				if (s === undefined || s === null) {
+					// 会话已被关闭：让视图重建一个新的，而不是静默无效。
+					notifyClosed();
+					return;
+				}
 				connect(s);
 			}
 
@@ -6422,6 +6517,7 @@ window.__ModuleLoader__.load({
 					/* 忽略。 */
 				}
 				sessions.delete(key);
+				notifyClosed();
 				changed();
 			}
 
@@ -6437,6 +6533,7 @@ window.__ModuleLoader__.load({
 				attach,
 				applyTheme,
 				clear,
+				closeCount: () => closes,
 				detach,
 				dispose,
 				disposeAll,
@@ -6447,9 +6544,13 @@ window.__ModuleLoader__.load({
 				reconnect,
 				refit,
 				session,
+				containerOf,
+				disposeSession,
+				keyOfSession,
 				show,
 				size,
-				subscribe
+				subscribe,
+				subscribeClosed
 			};
 		}
 
@@ -6636,9 +6737,87 @@ window.__ModuleLoader__.load({
 					document.removeEventListener("keydown", escape, true);
 				};
 			}, []);
-			return h("details", { ref, className: "dsh-term-sessions", style: { position: "relative" } }, ...props.children);
+			return h("details", { ref, className: "dsh-term-sessions" }, ...props.children);
 		}
 
+		/**
+		 * 点掉当前终端页签自己的 ×（侧栏标题栏里的那个按钮）。
+		 * 页签的标题和正文都带 `data-sidebar-right-tab="<id>"`，标题所在的元素旁边就是 ×；
+		 * 走真实按钮点击，和用户手点是同一条关闭路径，不必猜侧栏的私有接口。
+		 * @returns 是否点到了。
+		 */
+		/** 会话键 → 它的页签 id：让「关闭其他终端」也能点掉别的页签的 ×。 */
+		const tabIdsByKey = new Map();
+
+		/** 侧栏页签的持久化键：`dsh.sidebar-right.v1.<sessionId>`。 */
+		const SIDEBAR_STORAGE = "dsh.sidebar-right.v1";
+		/**
+		 * 从某个「没打开的会话」持久化下来的侧栏布局里删掉终端页签。
+		 * 别的会话的页签此刻不在 DOM 里，点不到它的 ×，只能改侧栏自己存的布局；
+		 * 切过去时读到的就是没有终端页签的布局，正文也不会为它再拉 shell。
+		 * @param sessionId - 会话 id。
+		 * @returns 是否真的删掉了页签。
+		 */
+		function dropStoredTerminalTabs(sessionId) {
+			if (typeof sessionId !== "string" || sessionId === "" || typeof localStorage === "undefined") return false;
+			const key = `${SIDEBAR_STORAGE}.${sessionId}`;
+			let raw = null;
+			try { raw = localStorage.getItem(key); } catch (error) { return false; }
+			if (raw === null) return false;
+			let envelope = null;
+			try { envelope = JSON.parse(raw); } catch (error) { return false; }
+			const layout = envelope?.bySession?.[sessionId]?.layout;
+			if (layout === null || typeof layout !== "object" || layout.tabs === null || typeof layout.tabs !== "object") return false;
+			const doomed = new Set();
+			const entries = Array.isArray(layout.tabs) ? layout.tabs.map((tab) => [tab?.id, tab]) : Object.entries(layout.tabs);
+			for (const [id, tab] of entries) {
+				if (typeof id === "string" && tab !== null && typeof tab === "object" && tab.kind === "terminal") doomed.add(id);
+			}
+			if (doomed.size === 0) return false;
+			if (Array.isArray(layout.tabs)) layout.tabs = layout.tabs.filter((tab) => !doomed.has(tab?.id));
+			else for (const id of doomed) delete layout.tabs[id];
+			for (const node of Object.values(layout.nodes ?? {})) {
+				if (node === null || typeof node !== "object" || node.kind !== "pane" || !Array.isArray(node.tabs)) continue;
+				node.tabs = node.tabs.filter((id) => !doomed.has(id));
+				if (doomed.has(node.activeTabId)) node.activeTabId = node.tabs.length === 0 ? undefined : node.tabs[node.tabs.length - 1];
+			}
+			try { localStorage.setItem(key, JSON.stringify(envelope)); } catch (error) { return false; }
+			return true;
+		}
+
+		function clickTabClose() {
+			return clickTabCloseById(tabIdOfCurrent());
+		}
+		/**
+		 * 点掉指定页签自己的 ×。
+		 * @param id - 页签 id（`data-sidebar-right-tab` 的值）。
+		 * @returns 是否点到了。
+		 */
+		function clickTabCloseById(id) {
+			if (typeof document === "undefined" || typeof id !== "string" || id === "") return false;
+			for (const node of document.querySelectorAll(`[data-sidebar-right-tab="${id}"]`)) {
+				let parent = node;
+				for (let depth = 0; depth < 4 && parent !== null; depth += 1) {
+					for (const button of parent.querySelectorAll("button")) {
+						const label = `${button.getAttribute("aria-label") ?? ""} ${button.getAttribute("title") ?? ""}`;
+						if (/关闭|close/i.test(label)) {
+							button.click();
+							return true;
+						}
+					}
+					parent = parent.parentElement;
+				}
+			}
+			return false;
+		}
+		/** 当前终端正文所在的页签 id（DOM 上真实存在才返回，否则空串）。 */
+		function tabIdOfCurrent() {
+			if (typeof document === "undefined") return "";
+			const body = document.querySelector(".dsh-term-host");
+			const tab = body === null || typeof body.closest !== "function" ? null : body.closest("[data-sidebar-right-tab], [data-dockkit-tab]");
+			if (tab === null) return "";
+			return tab.dataset.sidebarRightTab ?? tab.dataset.dockkitTab ?? "";
+		}
 		function renderToolbar(options) {
 			const shells = Array.isArray(options.shells) ? options.shells : [];
 			const shellId = typeof options.shellId === "string" ? options.shellId : "";
@@ -6681,14 +6860,53 @@ window.__ModuleLoader__.load({
 			// 「（当前）」按会话键判定：同一工作区可能有多个会话各自的终端。
 			const toolbarKey = typeof options.activeKey === "string" ? options.activeKey : "";
 			const isCurrent = (key) => (toolbarKey !== "" ? key === toolbarKey : labelOf(key) === options.shownCwd);
+			const shortPath = (value) => {
+				const text = typeof value === "string" ? value : String(value ?? "");
+				const parts = text.split(/[\\/]+/).filter((part) => part !== "");
+				return parts.length <= 3 ? text : `…\\${parts.slice(-2).join("\\")}`;
+			};
+			// 同一个工作区可能有多个会话：路径相同时用 #1 #2 区分，否则删错终端。
+			const pathTotals = new Map();
+			for (const key of sessionKeys) {
+				const path = labelOf(key);
+				pathTotals.set(path, (pathTotals.get(path) ?? 0) + 1);
+			}
 			const countNode = h(SessionMenu, null,
-				h("summary", { className: "dsh-term-count", title: tr("查看和关闭本环境的后台终端（包含当前终端）"), style: { cursor: "pointer", whiteSpace: "nowrap" } }, tr("后台终端：{count}", { count: options.count })),
-				h("div", { style: { position: "absolute", right: 0, top: "100%", zIndex: 50, background: "var(--t-bg, white)", border: "1px solid #888", padding: "8px", width: "300px", maxHeight: "240px", overflow: "auto" } },
-					...sessionKeys.map((key) => h("div", { key, style: { display: "flex", gap: "8px", marginTop: "6px" } },
-						h("span", { title: labelOf(key), style: { flex: 1, overflowWrap: "anywhere" } }, labelOf(key) + (isCurrent(key) ? tr("（当前）") : toolbarKey !== "" ? tr("（其他会话）") : "")),
-						h("button", { type: "button", onClick: () => core.dispose(key) }, tr("关闭")))),
-					h("button", { type: "button", style: { marginTop: "8px", display: "block", marginLeft: "auto", marginRight: "auto" }, onClick: () => {
-						for (const key of sessionKeys) if (!isCurrent(key)) core.dispose(key);
+				h("summary", { className: "dsh-term-count", title: tr("查看和关闭本环境的后台终端（包含当前终端）") }, tr("后台终端：{count}", { count: options.count })),
+				h("div", { className: "dsh-term-sessions-card" },
+					h("ul", { className: "dsh-term-sessions-list" },
+						...sessionKeys.map((key, index) => {
+							const full = labelOf(key);
+							const current = isCurrent(key);
+							let ordinal = 0;
+							if ((pathTotals.get(full) ?? 0) > 1) {
+								ordinal = 1;
+								for (let i = 0; i < index; i += 1) if (labelOf(sessionKeys[i]) === full) ordinal += 1;
+							}
+							return h("li", { key, className: current === true ? "dsh-term-session is-current" : "dsh-term-session" },
+								h("span", { className: "dsh-term-session-path", title: full }, shortPath(full)),
+								ordinal > 0 ? h("span", { className: "dsh-term-session-index" }, `#${ordinal}`) : null,
+								current === true
+									? h("span", { className: "dsh-term-session-tag" }, tr("当前"))
+									: toolbarKey !== "" ? h("span", { className: "dsh-term-session-tag" }, tr("其他会话")) : null,
+								h("button", { type: "button", className: "dsh-term-session-close", title: tr("关闭"), "aria-label": tr("关闭"), onMouseDown: (event) => { event.stopPropagation(); }, onClick: (event) => { event.stopPropagation();
+									// 关当前页签：点它自己的 × 按钮，和手点标题栏 × 完全同一条路径；
+									/** 当前 DOM 里有这个页签就点它的 ×；别的会话没打开，就改它持久化的布局。 */
+									core.dispose(key);
+									if (clickTabCloseById(tabIdsByKey.get(key) ?? "")) return;
+									dropStoredTerminalTabs(sessionIdOf(key));
+								} }, "✕"));
+						})
+					),
+					h("button", { type: "button", className: "dsh-term-sessions-foot", onClick: () => {
+						for (const key of sessionKeys) {
+							if (isCurrent(key)) continue;
+							// 有登记过页签（在当前 DOM 里）就先点它的 ×，页签移除后由 MutationObserver 回收 PTY；
+							// 别的会话的页签不在当前 DOM 里，只能直接回收，等它下次挂载再重连。
+							core.dispose(key);
+							if (clickTabCloseById(tabIdsByKey.get(key) ?? "")) continue;
+							dropStoredTerminalTabs(sessionIdOf(key));
+						}
 					} }, tr("关闭其他终端"))
 				));
 
@@ -6870,6 +7088,10 @@ window.__ModuleLoader__.load({
 			// 同一工作区可以开着多个会话：每个会话一个常驻 shell，键里带上会话 id。
 			const wsSessionId = useSessions((s) => (s === undefined || s === null ? undefined : s.current));
 			const activeKey = keyOf(wsCwd, wsSessionId);
+			// 会话被关闭后要让挂载 effect 重跑：否则页面停在「连接中…」，重连按钮也无效。
+			// 会话被关掉后重挂一次：closeCount 变化会把挂载 effect 重新跑一遍。
+			const [closeCount, setCloseCount] = react.useState(0);
+			react.useEffect(() => core.subscribeClosed(setCloseCount), []);
 
 			const [open, setOpen] = react.useState(readOpen);
 			const [width, setWidth] = react.useState(readWidth);
@@ -6927,7 +7149,7 @@ window.__ModuleLoader__.load({
 					core.refit(activeKey);
 					if (visibleRef.current) core.focus(activeKey);
 				});
-			}, [activeKey, integrationMode, flash]);
+			}, [activeKey, closeCount, integrationMode, flash]);
 
 			// 展开/收起：隐藏不销毁，故 shell 与滚动缓冲都保留。
 			react.useEffect(() => {
@@ -7240,6 +7462,9 @@ window.__ModuleLoader__.load({
 			}, [sessionId]);
 
 			const activeKey = keyOf(cwd, sessionId);
+			// 会话被关掉后重挂一次：closeCount 变化会把挂载 effect 重新跑一遍。
+			const [closeCount, setCloseCount] = react.useState(0);
+			react.useEffect(() => core.subscribeClosed(setCloseCount), []);
 			if (sessionId !== "" && typeof props?.onKey === "function") props.onKey(activeKey);
 
 			const settings = useSettings();
@@ -7268,7 +7493,7 @@ window.__ModuleLoader__.load({
 				};
 			}, [activeKey]);
 
-			// 挂进页签容器；页签真正关闭（tab.signal 中止）时结束该工作区的 PTY。
+			// 挂进页签容器；页签被关掉（元素从 DOM 移除）时结束该会话的 PTY。
 			react.useEffect(() => {
 				const container = containerRef.current;
 				if (container === null) return;
@@ -7276,11 +7501,33 @@ window.__ModuleLoader__.load({
 				if (s !== null) s.notify = flash;
 				core.enforceLimit(activeKey);
 				raf(() => core.refit(activeKey));
+				// 侧栏给每个页签的根元素标 data-sidebar-right-tab，正文就在它里面：记下 id 供
+				// 「后台终端」下拉里的 ✕ 走和标题栏 × 同一条关闭路径，并在元素被移除时回收 PTY
+				// （正文槽位拿不到 tab.signal，只能从 DOM 判断页签是否真的没了）。
+				const tabElement = typeof container.closest === "function" ? container.closest("[data-sidebar-right-tab], [data-dockkit-tab]") : null;
+				const tabHost = tabElement === null ? null : tabElement.parentElement;
+				if (tabElement !== null) {
+					const tabId = tabElement.dataset.sidebarRightTab ?? tabElement.dataset.dockkitTab ?? "";
+					if (tabId !== "") tabIdsByKey.set(activeKey, tabId);
+					}
+				let tabObserver = null;
+				if (tabHost !== null && typeof MutationObserver === "function") {
+					tabObserver = new MutationObserver(() => {
+						if (document.contains(tabElement)) return;
+						tabObserver.disconnect();
+						tabObserver = null;
+						tabIdsByKey.delete(activeKey);
+						core.dispose(activeKey);
+					});
+					tabObserver.observe(tabHost, { childList: true });
+				}
 				return () => {
+					if (tabObserver !== null) tabObserver.disconnect();
+					tabIdsByKey.delete(activeKey);
 					if (s !== null) s.notify = null;
 					core.detach(activeKey);
 				};
-			}, [activeKey, flash]);
+			}, [activeKey, closeCount, flash]);
 
 			// 页签关闭（记录销毁）→ 回收 PTY；仅收起/切会话不会中止 signal。
 			react.useEffect(() => {
@@ -7387,8 +7634,8 @@ window.__ModuleLoader__.load({
 		 * - `ctx.slots.register({ name: "sidebar.right.pane.tab", key: 类型 id })`
 		 *   注册正文组件（正文槽按「生效定义的 id」查找，key 必须是本插件 id）；
 		 * - 关闭钩子由内置终端占用（同一 kind 只允许一个，重复注册会抛错），本插件
-		 *   不再注册；PTY 由正文组件的 `tab.signal` 中止回收。
-		 * @param ctx - 客户端上下文（需 sidebarRightTabs/slots；可选 sessions/sidebarRight）。
+		 *   不再注册；正文元素被移出文档时由 MutationObserver 回收 PTY。
+		 * @param ctx - 客户端上下文（需 sidebarRightTabs/slots；可选 sessions）。
 		 * @returns 是否成功接管界面。
 		 */
 		function applyOfficialSidebar(ctx) {
@@ -7792,6 +8039,29 @@ window.__ModuleLoader__.load({
             remoteTerminal.OfficialTerminalTab,
           ),
         ),
+      )
+      // 关闭页签要连 PTY 一起收掉：内置终端按 kind 注册的关闭钩子指向它自己的会话表，
+      // 我们顶替了同 kind 的正文，钩子得换成自己的（拿不到服务就跳过，退回旧行为）。
+      parts.push(() =>
+        ctx.inject(['sidebarRight'], (right) => {
+          const hooks = right === null || right === undefined ? undefined : right.closeHandlers
+          if (!(hooks instanceof Map)) return () => {}
+          const previous = hooks.get('terminal')
+          const handler = (sessionId) => {
+            if (typeof previous === 'function') {
+              try {
+                previous(sessionId)
+              } catch {
+                /* 内置实现与我们的会话无关，失败不影响回收。 */
+              }
+            }
+            remoteTerminal.disposeSession(sessionId)
+          }
+          hooks.set('terminal', handler)
+          return () => {
+            if (hooks.get('terminal') === handler) hooks.set('terminal', previous)
+          }
+        }),
       )
       return mountPane(parts)
     }
