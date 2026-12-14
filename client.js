@@ -6006,6 +6006,19 @@ window.__ModuleLoader__.load({
 				if (Array.isArray(s.pending)) s.pending.length = 0;
 				const term = s.term;
 				if (term === null || term === undefined) return;
+				/** 清掉 shell 自己的画面：否则拖动面板改尺寸时，ConPTY 会重放屏幕缓冲，内容又回来。 */
+				const wipeShell = () => {
+					try {
+						const ws = s.ws;
+						if (ws === null || ws === undefined || ws.readyState !== 1) return;
+						// cmd 不认 Ctrl+L，用它自己的 cls；其余（PowerShell/bash/zsh/fish）发 Ctrl+L，
+						// 既清屏又不进命令历史。宿主没回传类型时退回工作区里选的 shell。
+						const kind = (s.kind !== "" ? s.kind : getShellChoice(s.key)).toLowerCase();
+						ws.send(JSON.stringify({ t: "i", d: kind.indexOf("cmd") === 0 ? "cls\r" : "\u000c" }));
+					} catch {
+						/* 连接已断开。 */
+					}
+				};
 				/** 抹掉当前画面；光标所在行（提示符）会被 clear() 挪到首行，得以保留。 */
 				const wipe = () => {
 					try {
@@ -6018,6 +6031,7 @@ window.__ModuleLoader__.load({
 				};
 				try {
 					wipe();
+					wipeShell();
 					// 空写入当“水位线”：它之前的旧输出都刷完之后再清一次，队列里的内容不会漏出来。
 					term.write("", wipe);
 				} catch {
