@@ -5260,6 +5260,8 @@ window.__ModuleLoader__.load({
   font:600 12px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--t-fg)}
 /* 页签形态的两行工具条：第一行状态+目录，第二行动作按钮，窄侧栏里不会挤成一团。 */
 .dsh-term-head-compact{flex-wrap:nowrap;flex-direction:column;align-items:stretch;gap:5px}
+/* 嵌进官方页签时，头部的分隔线交给官方页签条自己，避免出现两条相距几十像素的横线。 */
+.dsh-term-embed .dsh-term-head{border-bottom:0;background:transparent}
 .dsh-term-head-row{display:flex;align-items:center;gap:8px;min-width:0}
 .dsh-term-head-compact .dsh-term-cwd{flex:1 1 auto;max-width:none}
 .dsh-term-head-actions{flex-wrap:wrap}
