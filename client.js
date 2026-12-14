@@ -6013,7 +6013,7 @@ window.__ModuleLoader__.load({
 						if (ws === null || ws === undefined || ws.readyState !== 1) return;
 						// cmd 不认 Ctrl+L，用它自己的 cls；其余（PowerShell/bash/zsh/fish）发 Ctrl+L，
 						// 既清屏又不进命令历史。宿主没回传类型时退回工作区里选的 shell。
-						const kind = (s.kind !== "" ? s.kind : getShellChoice(s.key)).toLowerCase();
+						const kind = (s.shell !== "" ? s.shell : getShellChoice(s.key)).toLowerCase();
 						ws.send(JSON.stringify({ t: "i", d: kind.indexOf("cmd") === 0 ? "cls\r" : "\u000c" }));
 					} catch {
 						/* 连接已断开。 */
@@ -6298,6 +6298,7 @@ window.__ModuleLoader__.load({
 							if (frame.t === "s") {
 								s.env = typeof frame.env === "string" ? frame.env : "";
 								s.kind = typeof frame.kind === "string" ? frame.kind : "";
+								s.shell = typeof frame.shell === "string" ? frame.shell : "";
 								changed();
 								return;
 							}
