@@ -1160,7 +1160,7 @@ window.__ModuleLoader__.load({
       .rs-sf { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; font-size: 12px; }
       .rs-sf-bar {
         display: flex; align-items: center; gap: 6px; flex: 0 0 auto;
-        padding: 7px 10px; border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+        padding: 7px 10px;
       }
       .rs-sf-crumbs {
         flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
